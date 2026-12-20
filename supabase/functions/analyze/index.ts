@@ -32,21 +32,42 @@ const SYSTEM = "You are an expert recruiter and ATS (applicant tracking system) 
 type Provider = { name: string; run: (prompt: string) => Promise<string> };
 
 const GEMINI_FALLBACK = Deno.env.get("GEMINI_FALLBACK_MODEL") || "gemini-flash-lite-latest";
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function geminiOnce(model: string, prompt: string) {
+// Structured output: Gemini must return exactly this shape, so the JSON is always valid
+const STR = { type: "STRING" };
+const STRS = { type: "ARRAY", items: STR };
+const GEMINI_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    score: { type: "INTEGER" }, verdict: STR, summary: STR,
+    matched_keywords: STRS, missing_keywords: STRS, strengths: STRS, gaps: STRS,
+    rewrites: { type: "ARRAY", items: { type: "OBJECT", properties: { before: STR, after: STR }, required: ["before", "after"] } },
+    cover_letter: STR, gulf_tips: STRS,
+  },
+  required: ["score", "verdict", "summary", "matched_keywords", "missing_keywords", "strengths", "gaps", "rewrites", "cover_letter", "gulf_tips"],
+  propertyOrdering: ["score", "verdict", "summary", "matched_keywords", "missing_keywords", "strengths", "gaps", "rewrites", "cover_letter", "gulf_tips"],
+};
+
+async function geminiOnce(model: string, prompt: string, timeoutMs: number, lowThinking = true) {
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: "application/json", responseSchema: GEMINI_SCHEMA, maxOutputTokens: 8192, temperature: 0.4,
+  };
+  if (lowThinking) generationConfig.thinkingConfig = { thinkingLevel: "low" };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": GEMINI_KEY!, "content-type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, temperature: 0.4 },
+      generationConfig,
     }),
-    signal: AbortSignal.timeout(40_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!r.ok) {
-    const err = new Error(`gemini ${model} ${r.status}: ${(await r.text()).slice(0, 300)}`) as Error & { status?: number };
+    const body = (await r.text()).slice(0, 300);
+    // Older models don't know thinkingLevel: retry once without it
+    if (r.status === 400 && lowThinking && /thinking/i.test(body)) return geminiOnce(model, prompt, timeoutMs, false);
+    const err = new Error(`gemini ${model} ${r.status}: ${body}`) as Error & { status?: number };
     err.status = r.status;
     throw err;
   }
@@ -54,18 +75,18 @@ async function geminiOnce(model: string, prompt: string) {
   return (d.candidates?.[0]?.content?.parts ?? []).filter((x: { thought?: boolean }) => !x.thought).map((x: { text?: string }) => x.text ?? "").join("");
 }
 
-// Gemini is sometimes "busy" (503) or rate-limited (429): retry once, then try a lighter model
+// Main Flash model first; if it's busy, slow or fails, use the faster Flash-Lite
 async function callGemini(prompt: string) {
-  const attempts: [string, number][] = [[GEMINI_MODEL, 0], [GEMINI_MODEL, 1500], [GEMINI_FALLBACK, 0]];
+  const attempts: [string, number][] = [[GEMINI_MODEL, 65_000], [GEMINI_FALLBACK, 55_000]];
   let last: unknown;
-  for (const [model, wait] of attempts) {
-    if (wait) await sleep(wait);
-    try { return await geminiOnce(model, prompt); }
-    catch (e) {
+  for (const [model, timeout] of attempts) {
+    try {
+      const text = await geminiOnce(model, prompt, timeout);
+      parseJson(text); // make sure it's valid before accepting
+      return text;
+    } catch (e) {
       last = e;
-      const st = (e as { status?: number }).status;
-      console.warn(String(e).slice(0, 200));
-      if (st && st !== 503 && st !== 429 && st !== 500 && st !== 404) throw e;
+      console.warn(`gemini ${model} failed:`, String(e).slice(0, 200));
     }
   }
   throw last;
