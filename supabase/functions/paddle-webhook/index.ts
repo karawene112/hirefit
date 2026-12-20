@@ -4,16 +4,16 @@
 //
 // Secrets (Supabase > Edge Functions > Secrets):
 //   PADDLE_WEBHOOK_SECRET   the secret key of the notification destination in Paddle
-//   PADDLE_PRICE_PACK       price ID (pri_…) of the 10-scan pack
-//   PADDLE_PRICE_SUB        price ID (pri_…) of the Unlimited monthly plan
+//   PADDLE_PRICE_PACK       optional, price ID (pri_…) of the 10-scan pack (default: the live HireFit price)
+//   PADDLE_PRICE_SUB        optional, price ID (pri_…) of the Unlimited monthly plan (default: the live HireFit price)
 //   PACK_CREDITS            optional, scans per pack (default 10)
 // Deployed with JWT verification off: Paddle doesn't send a Supabase sign-in, the signature check replaces it.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SECRET = Deno.env.get("PADDLE_WEBHOOK_SECRET") ?? "";
-const PRICE_PACK = Deno.env.get("PADDLE_PRICE_PACK") ?? "";
-const PRICE_SUB = Deno.env.get("PADDLE_PRICE_SUB") ?? "";
+const PRICE_PACK = Deno.env.get("PADDLE_PRICE_PACK") || "pri_01maa8r8hyd7s1f0s0aywmv0nm";
+const PRICE_SUB = Deno.env.get("PADDLE_PRICE_SUB") || "pri_01maa8tegkhxvtc9k7jyebz20v";
 const PACK_CREDITS = Number(Deno.env.get("PACK_CREDITS") ?? "10");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const enc = new TextEncoder();

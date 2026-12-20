@@ -289,7 +289,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;font-size:13px;color:var(
   <div style="display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin-bottom:8px">
     <a href="terms.html">Terms</a><a href="privacy.html">Privacy</a><a href="refund.html">Refunds</a><a href="mailto:SUPPORT_EMAIL" id="supportLink">Contact</a>
   </div>
-  © <span id="yr"></span> HireFit · Made in Doha · Secure payments by Paddle
+  © <span id="yr"></span> HireFit · Made in Doha · Secure payments by Polar
 </div></footer>
 
 <!-- paywall -->
@@ -300,7 +300,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;font-size:13px;color:var(
   <div class="opt" data-plan="sub"><div><b>Unlimited</b><br><span>Monthly, cancel anytime</span></div><b class="pSub"></b></div>
   <button class="btn btn-p" style="width:100%;margin-top:8px" id="payBtn">Continue to secure checkout</button>
   <button class="btn btn-g" style="width:100%;margin-top:8px" id="closePw">Not now</button>
-  <div class="demo-note">You'll pay in Paddle's secure checkout, in your local currency. Cards, Apple Pay, Google Pay and PayPal accepted.</div>
+  <div class="demo-note">You'll pay in Polar's secure checkout. Cards, Apple Pay and Google Pay accepted.</div>
 </div></div>
 
 <!-- sign in -->
@@ -330,11 +330,9 @@ footer{border-top:1px solid var(--line);padding:30px 0;font-size:13px;color:var(
 const CONFIG = {
   SUPABASE_URL: 'https://alaritwfzhhpxpihusss.supabase.co',
   SUPABASE_KEY: 'sb_publishable_pym-fChKLUWXhwf4XctPOQ_kaqL-Wc9',
-  // Paddle (Developer tools → Authentication → Client-side token, and the price IDs pri_… of the two products).
-  // A token starting with test_ uses Paddle's sandbox: test cards only, no real money.
-  PADDLE_TOKEN: 'live_65eea25eda1a0487274d7d33bed',
-  PADDLE_PRICE_PACK: 'pri_01maa8r8hyd7s1f0s0aywmv0nm',
-  PADDLE_PRICE_SUB: 'pri_01maa8tegkhxvtc9k7jyebz20v',
+  // Polar checkout links (Polar dashboard → Catalog → Checkout Links)
+  POLAR_LINK_PACK: 'https://buy.polar.sh/polar_cl_mawcCCmCSxG5MWYYWqbck181ZF33tPU2Qab8P2UNGQC',
+  POLAR_LINK_SUB: 'https://buy.polar.sh/polar_cl_T2mUeiSDCybGwkZMLzKTsFMzUoCjRQBOqsXiy3e0hJ2',
   PRICE_PACK: '$7.99',
   PRICE_SUB: '$12.99',
   SUPPORT_EMAIL: 'support@gethirefit.com',
@@ -588,7 +586,7 @@ function lockBox(what){ return `<div class="unlock"><div><b>🔒 Unlock ${what}<
 
 $('copyBtn').onclick = async ()=>{ try{ await navigator.clipboard.writeText(window._letter); toast('Cover letter copied ✓'); }catch(e){ toast('Select the text and copy it manually'); } };
 
-/* ======== payments (Paddle) ======== */
+/* ======== payments (Polar) ======== */
 let chosen='pack';
 function openPaywall(){ $('paywall').classList.add('on'); }
 $('closePw').onclick=()=>{ $('paywall').classList.remove('on'); $('pwTitle').textContent='Unlock the full report'; };
@@ -596,36 +594,16 @@ document.querySelectorAll('.mbox .opt').forEach(o=>o.onclick=()=>{ document.quer
 document.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{ chosen=b.dataset.buy; document.querySelectorAll('.mbox .opt').forEach(x=>x.classList.toggle('sel',x.dataset.plan===chosen)); openPaywall(); });
 document.addEventListener('click',e=>{ if(e.target.matches('[data-unlock]')) openPaywall(); });
 
-let paddleReady=null;
-function loadPaddle(){
-  return paddleReady??=new Promise((res,rej)=>{
-    const s=document.createElement('script'); s.src='https://cdn.paddle.com/paddle/v2/paddle.js';
-    s.onload=()=>{ try{ if(/^test_/.test(CONFIG.PADDLE_TOKEN)) Paddle.Environment.set('sandbox');
-      Paddle.Initialize({token:CONFIG.PADDLE_TOKEN,eventCallback:ev=>{ if(ev&&ev.name==='checkout.completed') paidWait(); }}); res(); }catch(e){ paddleReady=null; rej(e); } };
-    s.onerror=()=>{ paddleReady=null; s.remove(); rej(new Error('offline')); };
-    document.head.appendChild(s);
-  });
-}
-/* After paying: Paddle tells our server (webhook), which adds the scans. Check back until they show. */
-async function paidWait(){
-  toast('Payment received. Adding your scans…');
-  const before=JSON.stringify(profile);
-  for(let i=0;i<15;i++){ await new Promise(r=>setTimeout(r,2000)); await loadProfile(); if(JSON.stringify(profile)!==before) break; }
-  try{ Paddle.Checkout.close(); }catch(e){}
-  toast(subActive(profile)?'Unlimited is active ✦':`You have ${profile?profile.credits:0} scans ✦`);
-}
-async function checkout(kind){
-  const price = kind==='sub' ? CONFIG.PADDLE_PRICE_SUB : CONFIG.PADDLE_PRICE_PACK;
-  if(!price||!CONFIG.PADDLE_TOKEN){ toast('Payments open very soon. Please check back shortly!'); return; }
+/* Polar checkout links: the user id travels as reference_id; Polar copies it into the order, and
+   our polar-webhook adds the scans. Polar sends the buyer back to /?paid=1, where we wait for them. */
+function checkout(kind){
+  const link = kind==='sub' ? CONFIG.POLAR_LINK_SUB : CONFIG.POLAR_LINK_PACK;
+  if(!link){ toast('Payments open very soon. Please check back shortly!'); return; }
   if(!session){ afterSignin='buy:'+kind; $('paywall').classList.remove('on'); return openSignin('Sign in first so your purchase is added to your account.'); }
-  try{
-    await loadPaddle(); $('paywall').classList.remove('on');
-    Paddle.Checkout.open({ items:[{priceId:price,quantity:1}], customData:{user_id:session.user.id},
-      ...(session.user.email?{customer:{email:session.user.email}}:{}), settings:{displayMode:'overlay',allowLogout:false} });
-  }catch(e){ toast("Couldn't open the checkout. Check your connection and try again."); }
+  const q=new URLSearchParams({reference_id:session.user.id});
+  if(session.user.email) q.set('customer_email',session.user.email);
+  location.href = link + '?' + q.toString();
 }
-/* Links in Paddle's emails (update a card, finish a payment) open this page with ?_ptxn=…; Paddle.js then shows that checkout */
-if(/[?&]_ptxn=/.test(location.search)&&CONFIG.PADDLE_TOKEN) loadPaddle().catch(()=>{});
 $('payBtn').onclick=()=>checkout(chosen);
 
 /* account menu */
