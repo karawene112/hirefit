@@ -31,8 +31,11 @@ const SYSTEM = "You are an expert recruiter and ATS (applicant tracking system) 
 
 type Provider = { name: string; run: (prompt: string) => Promise<string> };
 
-async function callGemini(prompt: string) {
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+const GEMINI_FALLBACK = Deno.env.get("GEMINI_FALLBACK_MODEL") || "gemini-flash-lite-latest";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function geminiOnce(model: string, prompt: string) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": GEMINI_KEY!, "content-type": "application/json" },
     body: JSON.stringify({
@@ -40,11 +43,32 @@ async function callGemini(prompt: string) {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, temperature: 0.4 },
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(40_000),
   });
-  if (!r.ok) throw new Error(`gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) {
+    const err = new Error(`gemini ${model} ${r.status}: ${(await r.text()).slice(0, 300)}`) as Error & { status?: number };
+    err.status = r.status;
+    throw err;
+  }
   const d = await r.json();
   return (d.candidates?.[0]?.content?.parts ?? []).filter((x: { thought?: boolean }) => !x.thought).map((x: { text?: string }) => x.text ?? "").join("");
+}
+
+// Gemini is sometimes "busy" (503) or rate-limited (429): retry once, then try a lighter model
+async function callGemini(prompt: string) {
+  const attempts: [string, number][] = [[GEMINI_MODEL, 0], [GEMINI_MODEL, 1500], [GEMINI_FALLBACK, 0]];
+  let last: unknown;
+  for (const [model, wait] of attempts) {
+    if (wait) await sleep(wait);
+    try { return await geminiOnce(model, prompt); }
+    catch (e) {
+      last = e;
+      const st = (e as { status?: number }).status;
+      console.warn(String(e).slice(0, 200));
+      if (st && st !== 503 && st !== 429 && st !== 500 && st !== 404) throw e;
+    }
+  }
+  throw last;
 }
 
 async function callGroq(prompt: string) {
