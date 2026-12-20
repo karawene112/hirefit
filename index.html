@@ -533,6 +533,8 @@ async function runAnalysis(){
     const { data, error } = await sb.functions.invoke('analyze', { body:{ cv, jd, lang:$('lang').value, tone:$('tone').value } });
     if(error){
       let code=''; try{ code=(await error.context.json()).error; }catch(_){}
+      console.warn('HireFit analyze error', error);
+      if(error.name==='FunctionsFetchError'){ showErr('Could not reach the HireFit server. Please try again in a moment.'); return; }
       if(code==='no_credits'){ await loadProfile(); $('pwTitle').textContent="You're out of scans"; openPaywall(); return; }
       if(code==='not_signed_in'){ session=null; renderCredits(); openSignin('Your session expired. Please sign in again.'); return; }
       if(code==='not_configured'){ showErr('HireFit is being set up. Please try again later.'); return; }

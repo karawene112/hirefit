@@ -11,6 +11,11 @@ const CORS = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+// Allow whatever headers the browser asks for (newer supabase-js versions add extra ones)
+const preflight = (req: Request) => {
+  const asked = req.headers.get("Access-Control-Request-Headers");
+  return new Response("ok", { headers: { ...CORS, ...(asked ? { "Access-Control-Allow-Headers": asked } : {}), "Access-Control-Max-Age": "86400" } });
+};
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -55,7 +60,7 @@ function parseJson(text: string) {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method === "OPTIONS") return preflight(req);
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!ANTHROPIC_KEY) return json({ error: "not_configured", message: "The AI key is not set up yet." }, 503);
 
@@ -98,6 +103,7 @@ Deno.serve(async (req) => {
         system: "You are an expert recruiter and ATS (applicant tracking system) specialist for the Gulf (GCC) job market. You reply with a single valid JSON object only.",
         messages: [{ role: "user", content: buildPrompt(cv, jd, lang, tone) }],
       }),
+      signal: AbortSignal.timeout(120_000),
     });
     if (!r.ok) throw new Error(`anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
     const data = await r.json();
