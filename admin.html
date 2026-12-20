@@ -91,7 +91,8 @@ function signInView(msg){
 }
 
 function render(){
-  const s = data.stats;
+  const s = data.stats, v = data.visits, f = data.funnel;
+  const pct = (a,b) => b ? ` · ${Math.round(100*a/b)}%` : '';
   const users = data.users.filter(u => !filter || (u.email || '').toLowerCase().includes(filter));
   app.innerHTML = `
   <h1>Dashboard</h1><p class="sub">Everything happening in HireFit.</p>
@@ -101,6 +102,33 @@ function render(){
     <div class="stat"><b>${s.paying}</b><span>paying customers</span></div>
     <div class="stat"><b>${(s.revenue_cents/100).toFixed(2)}</b><span>revenue (from payments)</span></div>
   </div>
+
+  <h2 style="font-size:17px;margin:4px 0 10px">Visitors</h2>
+  <div class="stats">
+    <div class="stat"><b>${v.today}</b><span>visitors today</span></div>
+    <div class="stat"><b>${v.d7}</b><span>last 7 days</span></div>
+    <div class="stat"><b>${v.d30}</b><span>last 30 days</span></div>
+    <div class="stat"><b>${v.all}</b><span>since tracking began</span></div>
+  </div>
+
+  <h2 style="font-size:17px;margin:4px 0 10px">Funnel (admins not counted)</h2>
+  <div class="stats">
+    <div class="stat"><b>${v.all}</b><span>visited the site</span></div>
+    <div class="stat"><b>${f.signed_up}</b><span>signed up${pct(f.signed_up,v.all)}</span></div>
+    <div class="stat"><b>${f.used_free}</b><span>used the free scan${pct(f.used_free,f.signed_up)}</span></div>
+    <div class="stat"><b>${f.paid}</b><span>paid${pct(f.paid,f.used_free)}</span></div>
+    <div class="stat"><b>${f.free_not_paid}</b><span>tried free, didn't buy</span></div>
+    <div class="stat"><b>${f.signed_up_no_scan}</b><span>signed up, never scanned</span></div>
+  </div>
+
+  <div class="card"><h2>Tried the free scan but didn't buy</h2>
+  ${f.free_not_paid_list.length ? `<table><tr><th>Email</th><th>Free scan on</th><th>Joined</th></tr>
+  ${f.free_not_paid_list.map(x => `<tr><td>${esc(x.email)}</td><td class="muted">${day(x.last_scan)}</td><td class="muted">${day(x.created_at)}</td></tr>`).join('')}</table>`
+  : '<p class="empty">Nobody yet.</p>'}</div>
+
+  <div class="card"><h2>Visitors per day (last 14 days)</h2>
+  ${v.daily.length ? `<table><tr><th>Day</th><th>Visitors</th></tr>${v.daily.map(d => `<tr><td>${esc(d.day)}</td><td><b>${d.visitors}</b></td></tr>`).join('')}</table>` : '<p class="empty">No visits recorded yet.</p>'}
+  ${v.referrers.length ? `<h2 style="margin-top:16px">Where they came from (30 days)</h2><table><tr><th>Source</th><th>Visitors</th></tr>${v.referrers.map(r => `<tr><td>${esc(r.source)}</td><td>${r.n}</td></tr>`).join('')}</table>` : ''}</div>
 
   <div class="card"><h2>Users <input type="search" id="q" placeholder="Search by email" value="${esc(filter)}"></h2>
   ${users.length ? `<table><tr><th>Email</th><th>Plan</th><th>Credits</th><th>Scans</th><th>Last scan</th><th>Joined</th><th>Give credits</th></tr>

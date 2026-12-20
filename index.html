@@ -354,6 +354,17 @@ document.querySelectorAll('.pSub').forEach(e=>e.textContent=CONFIG.PRICE_SUB+'/m
 const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
 let session = null, profile = null;
 
+/* Visit counter for the admin dashboard: a random id kept in this browser, at most one row per visitor per day.
+   No IP address or personal data is stored. Admin visits are not counted. */
+setTimeout(async()=>{
+  try{
+    if(profile&&profile.is_admin) return;
+    let v=null; try{ v=localStorage.getItem('hf_vid'); if(!v){ v=crypto.randomUUID(); localStorage.setItem('hf_vid',v); } }catch(e){ v=crypto.randomUUID(); }
+    const ref = document.referrer && !document.referrer.startsWith(location.origin) ? document.referrer : '';
+    await sb.rpc('log_visit',{p_visitor:v,p_referrer:ref});
+  }catch(e){}
+},2500);
+
 function subActive(p){ return p && (p.is_admin || (p.plan==='sub' && ['active','on_trial','cancelled','past_due'].includes(p.sub_status) && p.sub_renews_at && new Date(p.sub_renews_at) > new Date())); }
 function renderCredits(){
   const b=$('credBadge');
