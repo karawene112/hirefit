@@ -1,6 +1,6 @@
 // HireFit — analyse a CV against a job description.
-// Checks the user's credits on the server, calls Claude, and only returns
-// premium sections (rewrites + cover letter) to paying users.
+// Checks the user's credits on the server, asks an AI (Gemini, then Groq, then Claude,
+// whichever keys are set), and only returns premium sections to paying users.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -20,8 +20,68 @@ const preflight = (req: Request) => {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// AI providers, tried in this order. Only the ones with a key set are used.
+const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY");
+const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
+const GROQ_KEY = Deno.env.get("GROQ_API_KEY");
+const GROQ_MODEL = Deno.env.get("GROQ_MODEL") || "openai/gpt-oss-120b";
 const ANTHROPIC_KEY = Deno.env.get("ANTHROPIC_API_KEY");
-const MODEL = Deno.env.get("ANTHROPIC_MODEL") || "claude-sonnet-5-5";
+const ANTHROPIC_MODEL = Deno.env.get("ANTHROPIC_MODEL") || "claude-sonnet-5-5";
+const SYSTEM = "You are an expert recruiter and ATS (applicant tracking system) specialist for the Gulf (GCC) job market. You reply with a single valid JSON object only.";
+
+type Provider = { name: string; run: (prompt: string) => Promise<string> };
+
+async function callGemini(prompt: string) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+    method: "POST",
+    headers: { "x-goog-api-key": GEMINI_KEY!, "content-type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, temperature: 0.4 },
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!r.ok) throw new Error(`gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const d = await r.json();
+  return (d.candidates?.[0]?.content?.parts ?? []).filter((x: { thought?: boolean }) => !x.thought).map((x: { text?: string }) => x.text ?? "").join("");
+}
+
+async function callGroq(prompt: string) {
+  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${GROQ_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [{ role: "system", content: SYSTEM }, { role: "user", content: prompt }],
+      response_format: { type: "json_object" },
+      max_completion_tokens: 6000,
+      temperature: 0.4,
+    }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (!r.ok) throw new Error(`groq ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const d = await r.json();
+  return d.choices?.[0]?.message?.content ?? "";
+}
+
+async function callAnthropic(prompt: string) {
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": ANTHROPIC_KEY!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: ANTHROPIC_MODEL, max_tokens: 3000, system: SYSTEM, messages: [{ role: "user", content: prompt }] }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!r.ok) throw new Error(`anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const d = await r.json();
+  return (d.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+}
+
+const PROVIDERS: Provider[] = [
+  ...(GEMINI_KEY ? [{ name: "gemini", run: callGemini }] : []),
+  ...(GROQ_KEY ? [{ name: "groq", run: callGroq }] : []),
+  ...(ANTHROPIC_KEY ? [{ name: "anthropic", run: callAnthropic }] : []),
+];
 
 const LANGS = ["English", "French", "Arabic"];
 const TONES = ["Professional", "Confident", "Warm"];
@@ -62,7 +122,7 @@ function parseJson(text: string) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return preflight(req);
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  if (!ANTHROPIC_KEY) return json({ error: "not_configured", message: "The AI key is not set up yet." }, 503);
+  if (!PROVIDERS.length) return json({ error: "not_configured", message: "No AI key is set up yet." }, 503);
 
   // Who is calling?
   const auth = req.headers.get("Authorization") ?? "";
@@ -87,34 +147,25 @@ Deno.serve(async (req) => {
   if (tier === "none") return json({ error: "no_credits" }, 402);
   if (tier === "no_profile") return json({ error: "no_profile" }, 409);
 
-  // Ask Claude
-  let result: Record<string, unknown>;
-  try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": ANTHROPIC_KEY,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 3000,
-        system: "You are an expert recruiter and ATS (applicant tracking system) specialist for the Gulf (GCC) job market. You reply with a single valid JSON object only.",
-        messages: [{ role: "user", content: buildPrompt(cv, jd, lang, tone) }],
-      }),
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!r.ok) throw new Error(`anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
-    const data = await r.json();
-    const text = (data.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
-    result = parseJson(text);
-    if (typeof result.score !== "number") throw new Error("bad shape");
-  } catch (e) {
-    console.error("analysis failed", e);
+  // Ask the AI: try each provider until one gives a valid answer
+  let result: Record<string, unknown> | null = null;
+  let usedProvider = "";
+  const prompt = buildPrompt(cv, jd, lang, tone);
+  for (const p of PROVIDERS) {
+    try {
+      const out = parseJson(await p.run(prompt));
+      out.score = Number(out.score);
+      if (!Number.isFinite(out.score)) throw new Error("bad shape");
+      result = out; usedProvider = p.name; break;
+    } catch (e) {
+      console.error(`analysis failed with ${p.name}`, String(e));
+    }
+  }
+  if (!result) {
     await admin.rpc("refund_scan", { p_user: user.id, p_tier: tier });
     return json({ error: "ai_failed" }, 502);
   }
+  console.log(`analysis ok with ${usedProvider}`);
 
   // Free tier: keep premium sections on the server
   const locked = tier === "free";

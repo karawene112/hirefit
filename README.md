@@ -8,7 +8,7 @@ AI CV-to-job matcher for job seekers in the Gulf. Upload a CV (PDF, Word or text
 |---|---|---|
 | Website | GitHub Pages (`index.html`, legal pages) | UI, PDF/Word text extraction in the browser, email sign-in |
 | Accounts + credits | Supabase project `hirefit` | `profiles`, `scans`, `payments` tables with row-level security |
-| AI analysis | Supabase Edge Function `analyze` | Checks credits server-side, calls the Anthropic API, hides premium sections for free users |
+| AI analysis | Supabase Edge Function `analyze` | Checks credits server-side, calls the AI (Gemini first, then Groq, then Anthropic — whichever keys are set), hides premium sections for free users |
 | Admin | `admin.html` | Dashboard for admins: users, scans, payments, give credits. Admins get unlimited full scans |
 | Payments | Lemon Squeezy → Edge Function `ls-webhook` | Verifies the webhook signature, adds 10 credits per pack or activates Unlimited |
 
@@ -18,8 +18,10 @@ Edit the `CONFIG` block near the bottom of `index.html` (checkout links, prices,
 
 Edge Function secrets (Supabase → Edge Functions → Secrets):
 
-- `ANTHROPIC_API_KEY`: from console.anthropic.com
+- `GEMINI_API_KEY`: free key from aistudio.google.com (tried first)
+- `GROQ_API_KEY`: free key from console.groq.com (backup)
+- optional `ANTHROPIC_API_KEY`: from console.anthropic.com (paid, last backup)
 - `LS_WEBHOOK_SECRET`: the signing secret you typed when creating the Lemon Squeezy webhook
 - `LS_VARIANT_PACK` / `LS_VARIANT_SUB`: the variant IDs of the two Lemon Squeezy products
 - `LS_ACCEPT_TEST_MODE`: set to `false` at launch so test purchases stop granting credits
-- optional `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `PACK_CREDITS` (default 10)
+- optional `GEMINI_MODEL` (default `gemini-flash-latest`), `GROQ_MODEL` (default `openai/gpt-oss-120b`), `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), `PACK_CREDITS` (default 10)
