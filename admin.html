@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HireFit Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<style>
+:root{--maroon:#8A1538;--maroon-d:#5e0e26;--maroon-l:#f6e8ec;--ink:#1c1417;--muted:#6b5e62;--line:#e8dfe1;--bg:#fbf8f5;--card:#fff;--sand:#f3ece3;--good:#1f7a4d;--good-l:#e6f4ec}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'DM Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+nav{background:#fff;border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;height:60px;gap:12px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+.mark{width:28px;height:28px;border-radius:8px;background:var(--maroon);color:#fff;display:grid;place-items:center;font-family:'Instrument Serif';font-style:italic;font-size:19px}
+.tag{font-size:12px;font-weight:700;background:var(--maroon-l);color:var(--maroon);padding:3px 9px;border-radius:99px}
+.btn{border:0;cursor:pointer;font:inherit;font-weight:600;border-radius:10px;padding:9px 14px;font-size:14px}
+.btn-p{background:var(--maroon);color:#fff}.btn-p:hover{background:var(--maroon-d)}
+.btn-g{background:#fff;border:1px solid var(--line);color:var(--ink);text-decoration:none}
+.btn-s{padding:5px 9px;font-size:12px;border-radius:8px}
+h1{font-family:'Instrument Serif';font-weight:400;font-size:38px;margin:28px 0 4px}
+.sub{color:var(--muted);margin-bottom:22px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:26px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stat b{display:block;font-family:'Instrument Serif';font-size:34px;font-weight:400;color:var(--maroon);line-height:1.1}
+.stat span{font-size:13px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:22px;overflow-x:auto}
+.card h2{font-size:17px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+input[type=search]{font:inherit;font-size:14px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;min-width:220px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.pill{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--sand)}
+.pill.sub,.pill.pack{background:var(--good-l);color:var(--good)}
+.pill.admin{background:var(--maroon-l);color:var(--maroon)}
+.muted{color:var(--muted)}
+.center{max-width:420px;margin:80px auto;text-align:center;background:#fff;border:1px solid var(--line);border-radius:18px;padding:30px}
+.center h2{font-family:'Instrument Serif';font-weight:400;font-size:30px;margin-bottom:8px}
+.center p{color:var(--muted);margin-bottom:18px}
+.center input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+.center .btn{width:100%;padding:12px}
+.empty{color:var(--muted);font-size:14px;padding:8px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:.2s;pointer-events:none}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <div class="logo"><div class="mark">h</div>HireFit <span class="tag">Admin</span></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <span class="muted" id="who" style="font-size:13px"></span>
+    <a class="btn btn-g" href="./#tool">Open the tool</a>
+    <button class="btn btn-g" id="outBtn" style="display:none">Sign out</button>
+  </div>
+</div></nav>
+
+<main class="wrap" id="app"><p class="empty" style="margin-top:40px">Loading…</p></main>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL = 'https://alaritwfzhhpxpihusss.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_pym-fChKLUWXhwf4XctPOQ_kaqL-Wc9';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const app = $('app');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const day = d => d ? new Date(d).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}) : '—';
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2400); }
+let data = null, filter = '';
+
+function signInView(msg){
+  app.innerHTML = `<div class="center"><h2>Admin sign-in</h2>
+    <p>${esc(msg || 'Enter your admin email and we\'ll send you a sign-in link.')}</p>
+    <form id="f"><input type="email" id="em" required placeholder="you@email.com">
+    <button class="btn btn-p" id="sb">Email me a sign-in link</button></form></div>`;
+  $('f').onsubmit = async e => {
+    e.preventDefault(); $('sb').disabled = true; $('sb').textContent = 'Sending…';
+    const { error } = await sb.auth.signInWithOtp({ email: $('em').value.trim(), options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
+    if (error) { $('sb').disabled = false; $('sb').textContent = 'Email me a sign-in link'; toast(error.status === 429 ? 'Too many attempts. Wait a few minutes.' : 'Could not send. Use the email of an existing HireFit account.'); return; }
+    app.querySelector('.center p').textContent = 'Check your inbox and open the link on this device.';
+    $('f').remove();
+  };
+}
+
+function render(){
+  const s = data.stats;
+  const users = data.users.filter(u => !filter || (u.email || '').toLowerCase().includes(filter));
+  app.innerHTML = `
+  <h1>Dashboard</h1><p class="sub">Everything happening in HireFit.</p>
+  <div class="stats">
+    <div class="stat"><b>${s.users}</b><span>users · ${s.users_7d} this week</span></div>
+    <div class="stat"><b>${s.scans}</b><span>scans · ${s.scans_7d} this week</span></div>
+    <div class="stat"><b>${s.paying}</b><span>paying customers</span></div>
+    <div class="stat"><b>${(s.revenue_cents/100).toFixed(2)}</b><span>revenue (from payments)</span></div>
+  </div>
+
+  <div class="card"><h2>Users <input type="search" id="q" placeholder="Search by email" value="${esc(filter)}"></h2>
+  ${users.length ? `<table><tr><th>Email</th><th>Plan</th><th>Credits</th><th>Scans</th><th>Last scan</th><th>Joined</th><th>Give credits</th></tr>
+  ${users.map(u => `<tr>
+    <td>${esc(u.email)}</td>
+    <td>${u.is_admin ? '<span class="pill admin">admin</span>' : `<span class="pill ${esc(u.plan)}">${esc(u.plan)}</span>`}</td>
+    <td>${u.is_admin ? '∞' : u.credits}</td><td>${u.scans}</td>
+    <td class="muted">${day(u.last_scan)}</td><td class="muted">${day(u.created_at)}</td>
+    <td style="white-space:nowrap">${u.is_admin ? '' : `<button class="btn btn-g btn-s" data-u="${u.id}" data-n="1">+1</button>
+      <button class="btn btn-g btn-s" data-u="${u.id}" data-n="5">+5</button>
+      <button class="btn btn-g btn-s" data-u="${u.id}" data-n="10">+10</button>`}</td></tr>`).join('')}</table>`
+  : '<p class="empty">No users match.</p>'}</div>
+
+  <div class="card"><h2>Latest scans</h2>
+  ${data.scans.length ? `<table><tr><th>When</th><th>User</th><th>Type</th><th>Score</th><th>Verdict</th></tr>
+  ${data.scans.map(x => `<tr><td class="muted">${day(x.created_at)}</td><td>${esc(x.email)}</td><td><span class="pill">${esc(x.tier)}</span></td><td><b>${x.score ?? '—'}</b></td><td>${esc(x.verdict)}</td></tr>`).join('')}</table>`
+  : '<p class="empty">No scans yet. Run one from the tool to test it.</p>'}</div>
+
+  <div class="card"><h2>Payments</h2>
+  ${data.payments.length ? `<table><tr><th>When</th><th>User</th><th>Event</th><th>Amount</th></tr>
+  ${data.payments.map(p => `<tr><td class="muted">${day(p.created_at)}</td><td>${esc(p.email)}</td><td>${esc(p.event_name)}</td><td>${p.amount_cents != null ? (p.amount_cents/100).toFixed(2)+' '+esc((p.currency||'').toUpperCase()) : '—'}</td></tr>`).join('')}</table>`
+  : '<p class="empty">No payments yet.</p>'}</div>`;
+
+  $('q').oninput = e => { filter = e.target.value.toLowerCase(); const pos = e.target.selectionStart; render(); $('q').focus(); $('q').setSelectionRange(pos, pos); };
+  app.querySelectorAll('[data-u]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const { data: c, error } = await sb.rpc('admin_add_credits', { p_user: b.dataset.u, p_amount: Number(b.dataset.n) });
+    if (error) { toast('Could not add credits'); b.disabled = false; return; }
+    toast(`Added ${b.dataset.n}. They now have ${c} scans.`); load();
+  });
+}
+
+async function load(){
+  const { data: d, error } = await sb.rpc('admin_overview');
+  if (error) {
+    app.innerHTML = `<div class="center"><h2>No access</h2><p>This account isn't an admin.</p><button class="btn btn-g" id="o2">Sign out</button></div>`;
+    $('o2').onclick = () => sb.auth.signOut();
+    return;
+  }
+  data = d; render();
+}
+
+async function boot(session){
+  if (!session) { $('who').textContent = ''; $('outBtn').style.display = 'none'; return signInView(); }
+  $('who').textContent = session.user.email; $('outBtn').style.display = '';
+  load();
+}
+$('outBtn').onclick = () => sb.auth.signOut();
+
+(async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  let current = session?.user?.id;
+  boot(session);
+  sb.auth.onAuthStateChange((_e, s) => { if (s?.user?.id !== current) { current = s?.user?.id; boot(s); } });
+})();
+</script>
+</body>
+</html>

@@ -180,7 +180,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;font-size:13px;color:var(
   <div class="stats">
     <div class="stat"><b>~60s</b><span>per tailored application</span></div>
     <div class="stat"><b>3</b><span>languages: EN · FR · AR</span></div>
-    <div class="stat"><b>1 free</b><span>scan, no sign-up</span></div>
+    <div class="stat"><b>1 free</b><span>scan, no card needed</span></div>
   </div>
 </div></header>
 
@@ -259,7 +259,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;font-size:13px;color:var(
   <h2 class="t serif">Three steps to an interview-ready application</h2>
   <p class="st">Most CVs get filtered out by software before a human reads them. HireFit shows you what that software is looking for.</p>
   <div class="steps">
-    <div class="step"><div class="n">01</div><h3>Upload two things</h3><p>Your CV as a PDF or Word file, and the job're applying for. Nothing to install and no account to create.</p></div>
+    <div class="step"><div class="n">01</div><h3>Upload two things</h3><p>Your CV as a PDF or Word file, and the job you're applying for. Nothing to install, just your email to sign in.</p></div>
     <div class="step"><div class="n">02</div><h3>See your real match</h3><p>A score from 0 to 100, the keywords you're missing, and the strengths you should lead with.</p></div>
     <div class="step"><div class="n">03</div><h3>Copy, apply, repeat</h3><p>Use the rewritten bullets and cover letter in your application, then do the same for the next job.</p></div>
   </div>
@@ -313,6 +313,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;font-size:13px;color:var(
   <h3 class="serif">Your account</h3>
   <p id="acEmail" style="margin-bottom:6px"></p>
   <p id="acPlan" style="font-weight:600;color:var(--ink)"></p>
+  <a class="btn btn-g" style="width:100%;margin-bottom:8px;display:none;text-align:center;text-decoration:none;box-sizing:border-box" id="acAdmin" href="admin.html">Open admin dashboard</a>
   <button class="btn btn-p" style="width:100%" id="acBuy">Get more scans</button>
   <button class="btn btn-g" style="width:100%;margin-top:8px" id="acOut">Sign out</button>
   <button class="btn btn-g" style="width:100%;margin-top:8px;border:0" id="acClose">Close</button>
@@ -348,18 +349,18 @@ document.querySelectorAll('.pSub').forEach(e=>e.textContent=CONFIG.PRICE_SUB+'/m
 const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY);
 let session = null, profile = null;
 
-function subActive(p){ return p && p.plan==='sub' && ['active','on_trial','cancelled','past_due'].includes(p.sub_status) && p.sub_renews_at && new Date(p.sub_renews_at) > new Date(); }
+function subActive(p){ return p && (p.is_admin || (p.plan==='sub' && ['active','on_trial','cancelled','past_due'].includes(p.sub_status) && p.sub_renews_at && new Date(p.sub_renews_at) > new Date())); }
 function renderCredits(){
   const b=$('credBadge');
   if(!session){ b.textContent='Sign in'; b.style.cursor='pointer'; b.onclick=()=>openSignin(); return; }
   b.style.cursor='pointer'; b.onclick=()=>openAccount();
   if(!profile){ b.textContent='…'; return; }
-  b.textContent = subActive(profile) ? 'Unlimited ✦' :
+  b.textContent = profile.is_admin ? 'Admin ✦' : subActive(profile) ? 'Unlimited ✦' :
     (profile.plan==='free' ? (profile.credits>0?'1 free scan':'0 scans left') : profile.credits+' scans left');
 }
 async function loadProfile(){
   if(!session){ profile=null; renderCredits(); return null; }
-  const { data } = await sb.from('profiles').select('credits, plan, sub_status, sub_renews_at, email').eq('id', session.user.id).maybeSingle();
+  const { data } = await sb.from('profiles').select('credits, plan, sub_status, sub_renews_at, email, is_admin').eq('id', session.user.id).maybeSingle();
   profile = data; renderCredits(); return data;
 }
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'),2600); }
@@ -602,8 +603,9 @@ $('payBtn').onclick=()=>checkout(chosen);
 function openAccount(){
   const p=profile||{};
   $('acEmail').textContent=session.user.email||'';
-  $('acPlan').textContent = subActive(p) ? `Unlimited · renews ${new Date(p.sub_renews_at).toLocaleDateString()}` + (p.sub_status==='cancelled'?' (cancelled, active until then)':'')
+  $('acPlan').textContent = p.is_admin ? 'Admin · unlimited scans' : subActive(p) ? `Unlimited · renews ${new Date(p.sub_renews_at).toLocaleDateString()}` + (p.sub_status==='cancelled'?' (cancelled, active until then)':'')
     : (p.plan==='free' ? `Free · ${p.credits||0} scan left` : `Job Hunter · ${p.credits||0} scans left`);
+  $('acAdmin').style.display = p.is_admin ? '' : 'none';
   $('account').classList.add('on');
 }
 $('acClose').onclick=()=>$('account').classList.remove('on');

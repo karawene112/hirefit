@@ -9,6 +9,7 @@ AI CV-to-job matcher for job seekers in the Gulf. Upload a CV (PDF, Word or text
 | Website | GitHub Pages (`index.html`, legal pages) | UI, PDF/Word text extraction in the browser, email sign-in |
 | Accounts + credits | Supabase project `hirefit` | `profiles`, `scans`, `payments` tables with row-level security |
 | AI analysis | Supabase Edge Function `analyze` | Checks credits server-side, calls the Anthropic API, hides premium sections for free users |
+| Admin | `admin.html` | Dashboard for admins: users, scans, payments, give credits. Admins get unlimited full scans |
 | Payments | Lemon Squeezy → Edge Function `ls-webhook` | Verifies the webhook signature, adds 10 credits per pack or activates Unlimited |
 
 ## Configuration

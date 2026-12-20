@@ -1,0 +1,5 @@
+-- Applied to Supabase project "hirefit" on 2026-12-20.
+-- Adds profiles.is_admin, unlimited scans for admins in consume_scan,
+-- and admin-only RPCs: is_admin(), admin_overview(), admin_add_credits(uuid,int).
+-- Each admin RPC checks is_admin() on the server, so admin.html shows nothing to other accounts.
+-- To make someone an admin: update public.profiles set is_admin = true where email = '...';
